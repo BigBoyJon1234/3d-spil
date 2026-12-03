@@ -2,13 +2,13 @@
 <html lang="da">
 <head>
   <meta charset="UTF-8">
-  <title>3D Splatoon Kasse v3.0</title>
+  <title>3D Splatoon Kasse v3.1</title>
   <style>
     body { margin: 0; overflow: hidden; background: #111; font-family: sans-serif; user-select: none; }
     canvas { display: block; width: 100vw; height: 100vh; cursor: none; }
     #hud {
       position: absolute; top: 15px; left: 15px;
-      color: white; background: rgba(0, 0, 0, 0.7);
+      color: white; background: rgba(0, 0, 0, 0.75);
       padding: 12px 16px; border-radius: 8px;
       font-size: 14px; line-height: 1.5;
       pointer-events: none; z-index: 10;
@@ -40,7 +40,7 @@
 </head>
 <body>
   <div id="hud">
-    <b>3D Splatoon Kasse v3.0</b><br>
+    <b>3D Splatoon Kasse v3.1</b><br>
     • <b>W A S D</b> = Gå | <b>Mellemrum</b> = Hop<br>
     • <b>Venstre klik (LMB)</b> = Skyd maling<br>
     • <b>R</b> = Skift malingsfarve | <b>ESC</b> = Pause
@@ -67,15 +67,13 @@
     window.addEventListener('resize', resize);
     resize();
 
-    // Spiller og verden (40x40 meter arena)
     const player = { x: 0, y: 1.6, z: -12, yaw: 0, pitch: 0, vy: 0, onGround: true };
-    const S = 20; // Halv bredde (40x40m total)
-    const H = 10; // Loftshøjde
+    const S = 20;
+    const H = 10;
 
-    // Splatoon farver
-    const paintColors = ['#ff2a85', '#00f59b', '#00d4ff', '#ffaa00', '#b829ff'];
+    const paintColors = new Array('#ff2a85', '#00f59b', '#00d4ff', '#ffaa00', '#b829ff');
     let currentColorIdx = 0;
-    const splats = []; // Gemmer alle malingsklatter
+    const splats = new Array();
 
     const keys = {};
     window.addEventListener('keydown', e => {
@@ -86,9 +84,20 @@
     });
     window.addEventListener('keyup', e => keys[e.code] = false);
 
-    overlay.addEventListener('click', () => canvas.requestPointerLock());
+    // Klik på overlay lukker altid startskærmen og låser musen
+    overlay.addEventListener('click', () => {
+      overlay.style.display = 'none';
+      if (canvas.requestPointerLock) {
+        canvas.requestPointerLock();
+      }
+    });
+
     document.addEventListener('pointerlockchange', () => {
-      overlay.style.display = (document.pointerLockElement === canvas) ? 'none' : 'flex';
+      if (document.pointerLockElement === canvas) {
+        overlay.style.display = 'none';
+      } else {
+        overlay.style.display = 'flex';
+      }
     });
 
     window.addEventListener('mousemove', e => {
@@ -99,40 +108,37 @@
       player.pitch = Math.max(-1.45, Math.min(1.45, player.pitch));
     });
 
-    // Venstre klik = Skyd maling
     window.addEventListener('mousedown', e => {
       if (document.pointerLockElement === canvas && e.button === 0) {
         shootPaint();
       }
     });
 
-    // Forhindringer (kasser man kan hoppe på og male)
-    const obstacles = [
-      { minX: -3, maxX: 3, minY: 0, maxY: 1.5, minZ: -3, maxZ: 3, color: '#5c6b73' },     // Lav platform i midten
-      { minX: -12, maxX: -7, minY: 0, maxY: 3.0, minZ: 4, maxZ: 9, color: '#6b705c' },    // Høj kasse venstre
-      { minX: 7, maxX: 12, minY: 0, maxY: 2.2, minZ: 2, maxZ: 7, color: '#7f5539' },      // Mellem kasse højre
-      { minX: -8, maxX: -5, minY: 0, maxY: 6.0, minZ: -10, maxZ: -7, color: '#4a4e69' },  // Søjle
-      { minX: 6, maxX: 9, minY: 0, maxY: 1.2, minZ: -9, maxZ: -5, color: '#52796f' }      // Trappe-klods
-    ];
+    const obstacles = new Array(
+      { minX: -3, maxX: 3, minY: 0, maxY: 1.5, minZ: -3, maxZ: 3, color: '#5c6b73' },
+      { minX: -12, maxX: -7, minY: 0, maxY: 3.0, minZ: 4, maxZ: 9, color: '#6b705c' },
+      { minX: 7, maxX: 12, minY: 0, maxY: 2.2, minZ: 2, maxZ: 7, color: '#7f5539' },
+      { minX: -8, maxX: -5, minY: 0, maxY: 6.0, minZ: -10, maxZ: -7, color: '#4a4e69' },
+      { minX: 6, maxX: 9, minY: 0, maxY: 1.2, minZ: -9, maxZ: -5, color: '#52796f' }
+    );
 
-    // Byg polygoner til vægge og forhindringer
-    const worldFaces = [
-      { pts: [{x:-S,y:0,z:-S},{x:S,y:0,z:-S},{x:S,y:0,z:S},{x:-S,y:0,z:S}], color: '#383838', dist: 999 }, // Gulv
-      { pts: [{x:-S,y:H,z:-S},{x:S,y:H,z:-S},{x:S,y:H,z:S},{x:-S,y:H,z:S}], color: '#1e1e1e', dist: 999 }, // Loft
-      { pts: [{x:-S,y:0,z:-S},{x:S,y:0,z:-S},{x:S,y:H,z:-S},{x:-S,y:H,z:-S}], color: '#2b4c7e', dist: 999 },
-      { pts: [{x:S,y:0,z:-S},{x:S,y:0,z:S},{x:S,y:H,z:S},{x:S,y:H,z:-S}], color: '#233d63', dist: 999 },
-      { pts: [{x:S,y:0,z:S},{x:-S,y:0,z:S},{x:-S,y:H,z:S},{x:S,y:H,z:S}], color: '#345995', dist: 999 },
-      { pts: [{x:-S,y:0,z:S},{x:-S,y:0,z:-S},{x:-S,y:H,z:-S},{x:-S,y:H,z:S}], color: '#1b304f', dist: 999 }
-    ];
+    const worldFaces = new Array(
+      { pts: new Array({x:-S,y:0,z:-S},{x:S,y:0,z:-S},{x:S,y:0,z:S},{x:-S,y:0,z:S}), color: '#383838' },
+      { pts: new Array({x:-S,y:H,z:-S},{x:S,y:H,z:-S},{x:S,y:H,z:S},{x:-S,y:H,z:S}), color: '#1e1e1e' },
+      { pts: new Array({x:-S,y:0,z:-S},{x:S,y:0,z:-S},{x:S,y:H,z:-S},{x:-S,y:H,z:-S}), color: '#2b4c7e' },
+      { pts: new Array({x:S,y:0,z:-S},{x:S,y:0,z:S},{x:S,y:H,z:S},{x:S,y:H,z:-S}), color: '#233d63' },
+      { pts: new Array({x:S,y:0,z:S},{x:-S,y:0,z:S},{x:-S,y:H,z:S},{x:S,y:H,z:S}), color: '#345995' },
+      { pts: new Array({x:-S,y:0,z:S},{x:-S,y:0,z:-S},{x:-S,y:H,z:-S},{x:-S,y:H,z:S}), color: '#1b304f' }
+    );
 
     function getBoxFaces(b) {
-      return [
-        { pts: [{x:b.minX,y:b.maxY,z:b.minZ},{x:b.maxX,y:b.maxY,z:b.minZ},{x:b.maxX,y:b.maxY,z:b.maxZ},{x:b.minX,y:b.maxY,z:b.maxZ}], color: b.color }, // Top
-        { pts: [{x:b.minX,y:b.minY,z:b.minZ},{x:b.maxX,y:b.minY,z:b.minZ},{x:b.maxX,y:b.maxY,z:b.minZ},{x:b.minX,y:b.maxY,z:b.minZ}], color: shade(b.color, -15) },
-        { pts: [{x:b.maxX,y:b.minY,z:b.minZ},{x:b.maxX,y:b.minY,z:b.maxZ},{x:b.maxX,y:b.maxY,z:b.maxZ},{x:b.maxX,y:b.maxY,z:b.minZ}], color: shade(b.color, -25) },
-        { pts: [{x:b.maxX,y:b.minY,z:b.maxZ},{x:b.minX,y:b.minY,z:b.maxZ},{x:b.minX,y:b.maxY,z:b.maxZ},{x:b.maxX,y:b.maxY,z:b.maxZ}], color: shade(b.color, -10) },
-        { pts: [{x:b.minX,y:b.minY,z:b.maxZ},{x:b.minX,y:b.minY,z:b.minZ},{x:b.minX,y:b.maxY,z:b.minZ},{x:b.minX,y:b.maxY,z:b.maxZ}], color: shade(b.color, -20) }
-      ];
+      return new Array(
+        { pts: new Array({x:b.minX,y:b.maxY,z:b.minZ},{x:b.maxX,y:b.maxY,z:b.minZ},{x:b.maxX,y:b.maxY,z:b.maxZ},{x:b.minX,y:b.maxY,z:b.maxZ}), color: b.color },
+        { pts: new Array({x:b.minX,y:b.minY,z:b.minZ},{x:b.maxX,y:b.minY,z:b.minZ},{x:b.maxX,y:b.maxY,z:b.minZ},{x:b.minX,y:b.maxY,z:b.minZ}), color: shade(b.color, -15) },
+        { pts: new Array({x:b.maxX,y:b.minY,z:b.minZ},{x:b.maxX,y:b.minY,z:b.maxZ},{x:b.maxX,y:b.maxY,z:b.maxZ},{x:b.maxX,y:b.maxY,z:b.minZ}), color: shade(b.color, -25) },
+        { pts: new Array({x:b.maxX,y:b.minY,z:b.maxZ},{x:b.minX,y:b.minY,z:b.maxZ},{x:b.minX,y:b.maxY,z:b.maxZ},{x:b.maxX,y:b.maxY,z:b.maxZ}), color: shade(b.color, -10) },
+        { pts: new Array({x:b.minX,y:b.minY,z:b.maxZ},{x:b.minX,y:b.minY,z:b.minZ},{x:b.minX,y:b.maxY,z:b.minZ},{x:b.minX,y:b.maxY,z:b.maxZ}), color: shade(b.color, -20) }
+      );
     }
 
     function shade(hex, amt) {
@@ -143,7 +149,6 @@
       return "#" + (g | (b << 8) | (r << 16)).toString(16).padStart(6, '0');
     }
 
-    // Raycast der finder præcis hvor sigtekornet rammer
     function shootPaint() {
       const dirX = -Math.sin(player.yaw) * Math.cos(player.pitch);
       const dirY = Math.sin(player.pitch);
@@ -152,15 +157,14 @@
       let bestT = 100;
       let hitNormal = null;
 
-      // Tjek ydervægge, gulv og loft
-      const planes = [
+      const planes = new Array(
         { axis: 'x', val: -S, nx: 1, ny: 0, nz: 0 },
         { axis: 'x', val:  S, nx: -1, ny: 0, nz: 0 },
         { axis: 'y', val:  0, nx: 0, ny: 1, nz: 0 },
         { axis: 'y', val:  H, nx: 0, ny: -1, nz: 0 },
         { axis: 'z', val: -S, nx: 0, ny: 0, nz: 1 },
         { axis: 'z', val:  S, nx: 0, ny: 0, nz: -1 }
-      ];
+      );
 
       planes.forEach(p => {
         const d = p.axis === 'x' ? dirX : (p.axis === 'y' ? dirY : dirZ);
@@ -174,7 +178,6 @@
         }
       });
 
-      // Tjek forhindringer (AABB raycast)
       obstacles.forEach(b => {
         const t1 = (b.minX - player.x) / dirX, t2 = (b.maxX - player.x) / dirX;
         const t3 = (b.minY - player.y) / dirY, t4 = (b.maxY - player.y) / dirY;
@@ -196,18 +199,15 @@
         const hy = player.y + dirY * bestT + hitNormal.y * 0.02;
         const hz = player.z + dirZ * bestT + hitNormal.z * 0.02;
         createSplat(hx, hy, hz, hitNormal, paintColors[currentColorIdx]);
-        // Skift til en ny tilfældig farve ved hvert skud ligesom kaos-paintball
         currentColorIdx = Math.floor(Math.random() * paintColors.length);
       }
     }
 
-    // Byg en takket Splatoon-malingsklat på fladen
     function createSplat(x, y, z, normal, color) {
-      const pts = [];
+      const pts = new Array();
       const sides = 10;
       const baseRadius = 0.65 + Math.random() * 0.35;
 
-      // Find to vektorer vinkelret på overfladen
       let u = Math.abs(normal.y) > 0.9 ? { x: 1, y: 0, z: 0 } : { x: 0, y: 1, z: 0 };
       let v = {
         x: normal.y * u.z - normal.z * u.y,
@@ -222,16 +222,28 @@
 
       for (let i = 0; i < sides; i++) {
         const ang = (i / sides) * Math.PI * 2;
-        const r = baseRadius * (0.6 + Math.random() * 0.6); // Uregelmæssig klat-form
+        const r = baseRadius * (0.6 + Math.random() * 0.6);
         const dx = (u.x * Math.cos(ang) + v.x * Math.sin(ang)) * r;
         const dy = (u.y * Math.cos(ang) + v.y * Math.sin(ang)) * r;
         const dz = (u.z * Math.cos(ang) + v.z * Math.sin(ang)) * r;
         pts.push({ x: x + dx, y: y + dy, z: z + dz });
       }
 
-      splats.push({ pts, color, center: { x, y, z } });
-      if (splats.length > 150) splats.shift(); // Hold spillet hurtigt
+      splats.push({ pts, color });
+      if (splats.length > 150) splats.shift();
     }
 
-    const gridLines = [];
+    const gridLines = new Array();
     for (let i = -S; i <= S; i += 4) {
+      gridLines.push({ a: { x: i, y: 0.01, z: -S }, b: { x: i, y: 0.01, z: S } });
+      gridLines.push({ a: { x: -S, y: 0.01, z: i }, b: { x: S, y: 0.01, z: i } });
+    }
+
+    function clipPolygon(poly3D) {
+      const clipped = new Array();
+      const near = 0.1;
+      for (let i = 0; i < poly3D.length; i++) {
+        const curr = poly3D[i];
+        const next = poly3D[(i + 1) % poly3D.length];
+        if (curr.z >= near) clipped.push(curr);
+        if ((curr.z >= near) !== (next.z >= near)) {
