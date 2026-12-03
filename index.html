@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="da">
+<head>
+  <meta charset="UTF-8">
+  <title>3D Kasse - 100% Offline</title>
+  <style>
+    body { margin: 0; overflow: hidden; background: #111; font-family: sans-serif; user-select: none; }
+    canvas { display: block; width: 100vw; height: 100vh; }
+    #hud {
+      position: absolute; top: 15px; left: 15px;
+      color: white; background: rgba(0, 0, 0, 0.7);
+      padding: 12px 16px; border-radius: 8px;
+      font-size: 14px; line-height: 1.5;
+    }
+  </style>
+</head>
+<body>
+  <div id="hud">
+    <b>Styring:</b><br>
+    • <b>W A S D</b> eller <b>Piletaster</b> = Gå rundt<br>
+    • <b>Q / E</b> eller <b>Hold venstre mus + træk</b> = Kig rundt<br>
+    • <b>Mellemrum</b> = Hop
+  </div>
+  <canvas id="game"></canvas>
+
+  <script>
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
+
+    function resize() {
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    // Spillerens position og vinkel
+    const player = { x: 0, y: 1.6, z: 0, yaw: 0, pitch: 0, vy: 0, onGround: true };
+    const roomSize = 10; // Halv bredde (rummet er 20x20 meter)
+    const roomHeight = 6;
+
+    // Tastatur
+    const keys = {};
+    window.addEventListener('keydown', e => keys[e.code] = true);
+    window.addEventListener('keyup', e => keys[e.code] = false);
+
+    // Musetræk til at kigge rundt
+    let dragging = false, lastX = 0, lastY = 0;
+    canvas.addEventListener('mousedown', e => { dragging = true; lastX = e.clientX; lastY = e.clientY; });
+    window.addEventListener('mouseup', () => dragging = false);
+    window.addEventListener('mousemove', e => {
+      if (!dragging) return;
+      player.yaw -= (e.clientX - lastX) * 0.005;
+      player.pitch -= (e.clientY - lastY) * 0.005;
+      player.pitch = Math.max(-1.2, Math.min(1.2, player.pitch));
+      lastX = e.clientX;
+      lastY = e.clientY;
+    });
+
+    // Opbyg 3D-punkter og flader til kassen
+    const S = roomSize, H = roomHeight;
+    const vertices = [
+      [-S, 0, -S], [S, 0, -S], [S, 0, S], [-S, 0, S], // Gulv hjørner (0-3)
+      [-S, H, -S], [S, H, -S], [S, H, S], [-S, H, S]  // Loft hjørner (4-7)
+    ];
+
+    const faces = [
+      { pts:, color: '#444444' }, // Gulv
+      { pts:, color: '#222222' }, // Loft
+      { pts:, color: '#3b6998' }, // Nord-væg
+      { pts:, color: '#2b5075' }, // Øst-væg
+      { pts:, color: '#4a7eb5' }, // Syd-væg
+      { pts:, color: '#1f3b57' }  // Vest-væg
+    ];
+
+    // Gitterlinjer på gulvet så man tydeligt kan se bevægelse
+    const gridLines = [];
+    for (let i = -S; i <= S; i += 2) {
+      gridLines.push([[i, 0.01, -S], [i, 0.01, S]]);
+      gridLines.push([[-S, 0.01, i], [S, 0.01, i]]);
+    }
+
+    // Matematik der omsætter 3D-koordinater til 2D-skærm
+    function project(x, y, z) {
+      let dx = x - player.x;
+      let dy = y - player.y;
+      let dz = z - player.z;
+
+      // Roter vandret (yaw)
+      const cosY = Math.cos(-player.yaw), sinY = Math.sin(-player.yaw);
+      let rx = dx * cosY - dz * sinY;
+      let rz = dx * sinY + dz * cosY;
+
+      // Roter lodret (pitch)
+      const cosP = Math.cos(-player.pitch), sinP = Math.sin(-player.pitch);
+      let ry = dy * cosP - rz * sinP;
+      rz = dy * sinP + rz * cosP;
+
+      if (rz <= 0.1) rz = 0.1; // Undgå division med nul bag kameraet
+      const fov = canvas.height * 0.8;
+      return {
+        x: canvas.width / 2 + (rx / rz) * fov,
+        y: canvas.height / 2 - (ry / rz) * fov,
+        z: rz
+      };
+    }
+
+    // Klip polygoner så vægge bag dig ikke vender vrangen ud
+    function clipPolygon(poly3D) {
+      const clipped = [];
+      const near = 0.1;
+      for (let i = 0; i < poly3D.length; i++) {
+        const curr = poly3D[i];
+        const next = poly3D[(i + 1) % poly3D.length];
+        if (curr.z >= near) clipped.push(curr);
+        if ((curr.z >= near) !== (next.z >= near)) {
+          const t = (near - curr.z) / (next.z - curr.z);
+          clipped.push({
+            x: curr.x + t * (next.x - curr.x),
+            y: curr.y + t * (next.y - curr.y),
+            z: near
+          });
+        }
+      }
+      return clipped;
+    }
+
+    function toCameraSpace(v) {
+      let dx = v[0] - player.x, dy = v[1] - player.y, dz = v[2] - player.z;
+      const cosY = Math.cos(-player.yaw), sinY = Math.sin(-player.yaw);
+      let rx = dx * cosY - dz * sinY, rz = dx * sinY + dz * cosY;
+      const cosP = Math.cos(-player.pitch), sinP = Math.sin(-player.pitch);
+      let ry = dy * cosP - rz * sinP;
+      rz = dy * sinP + rz * cosP;
+      return { x: rx, y: ry, z: rz };
+    }
+
+    let lastTime = performance.now();
+    function loop(now) {
+      const dt = Math.min((now - lastTime) / 1000, 0.1);
+      lastTime = now;
+
+      // Drej med Q / E
+      if (keys['KeyQ']) player.yaw += 2.0 * dt;
+      if (keys['KeyE']) player.yaw -= 2.0 * dt;
+
+      // Gå med WASD / Piletaster
+      const speed = 7.0;
+      const fx = -Math.sin(player.yaw), fz = Math.cos(player.yaw);
+      const rx = Math.cos(player.yaw), rz = Math.sin(player.yaw);
+
+      let moveF = (keys['KeyW'] || keys['ArrowUp'] ? 1 : 0) - (keys['KeyS'] || keys['ArrowDown'] ? 1 : 0);
+      let moveR = (keys['KeyD'] || keys['ArrowRight'] ? 1 : 0) - (keys['KeyA'] || keys['ArrowLeft'] ? 1 : 0);
+
+      player.x += (fx * moveF + rx * moveR) * speed * dt;
+      player.z += (fz * moveF + rz * moveR) * speed * dt;
+
+      // Hop og tyngdekraft
+      if (keys['Space'] && player.onGround) {
+        player.vy = 7.5;
+        player.onGround = false;
+      }
+      player.vy -= 20 * dt;
+      player.y += player.vy * dt;
+      if (player.y <= 1.6) {
+        player.y = 1.6;
+        player.vy = 0;
+        player.onGround = true;
+      }
+
+      // Hold spilleren inde i kassen
+      const limit = S - 0.8;
+      player.x = Math.max(-limit, Math.min(limit, player.x));
+      player.z = Math.max(-limit, Math.min(limit, player.z));
+
+      // Tegn skærmen
+      ctx.fillStyle = '#000';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      const fov = canvas.height * 0.8;
+
+      // Tegn vægge, gulv og loft
+      faces.forEach(face => {
+        const camPts = face.pts.map(idx => toCameraSpace(vertices[idx]));
+        const clipped = clipPolygon(camPts);
+        if (clipped.length < 3) return;
+
+        ctx.beginPath();
+        clipped.forEach((p, i) => {
+          const sx = canvas.width / 2 + (p.x / p.z) * fov;
+          const sy = canvas.height / 2 - (p.y / p.z) * fov;
+          if (i === 0) ctx.moveTo(sx, sy);
+          else ctx.lineTo(sx, sy);
+        });
+        ctx.closePath();
+        ctx.fillStyle = face.color;
+        ctx.fill();
+        ctx.strokeStyle = '#111';
+        ctx.stroke();
+      });
+
+      // Tegn gitter på gulvet
+      ctx.strokeStyle = '#666';
+      ctx.lineWidth = 1;
+      gridLines.forEach(line => {
+        const p1 = toCameraSpace(line[0]);
+        const p2 = toCameraSpace(line[1]);
+        const clipped = clipPolygon([p1, p2]);
+        if (clipped.length < 2) return;
+        ctx.beginPath();
+        ctx.moveTo(canvas.width / 2 + (clipped[0].x / clipped[0].z) * fov, canvas.height / 2 - (clipped[0].y / clipped[0].z) * fov);
+        ctx.lineTo(canvas.width / 2 + (clipped[1].x / clipped[1].z) * fov, canvas.height / 2 - (clipped[1].y / clipped[1].z) * fov);
+        ctx.stroke();
+      });
+
+      requestAnimationFrame(loop);
+    }
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
