@@ -2,7 +2,7 @@
 <html lang="da">
 <head>
   <meta charset="UTF-8">
-  <title>3D Kasse - Virker</title>
+  <title>3D Kasse - Nu Uden Bug</title>
   <style>
     body { margin: 0; overflow: hidden; background: #111; font-family: sans-serif; user-select: none; }
     canvas { display: block; width: 100vw; height: 100vh; }
@@ -35,8 +35,8 @@
     resize();
 
     const player = { x: 0, y: 1.6, z: 0, yaw: 0, pitch: 0, vy: 0, onGround: true };
-    const roomSize = 10;
-    const roomHeight = 6;
+    const S = 10;
+    const H = 6;
 
     const keys = {};
     window.addEventListener('keydown', e => keys[e.code] = true);
@@ -54,26 +54,30 @@
       lastY = e.clientY;
     });
 
-    const S = roomSize, H = roomHeight;
     const vertices = [
-      [-S, 0, -S], [S, 0, -S], [S, 0, S], [-S, 0, S],
-      [-S, H, -S], [S, H, -S], [S, H, S], [-S, H, S]
+      { x: -S, y: 0, z: -S },
+      { x:  S, y: 0, z: -S },
+      { x:  S, y: 0, z:  S },
+      { x: -S, y: 0, z:  S },
+      { x: -S, y: H, z: -S },
+      { x:  S, y: H, z: -S },
+      { x:  S, y: H, z:  S },
+      { x: -S, y: H, z:  S }
     ];
 
-    // Her er de 6 sider af kassen med deres rigtige hjørnepunkter:
     const faces = [
-      { pts:, color: '#444444' }, // Gulv
-      { pts:, color: '#222222' }, // Loft
-      { pts:, color: '#3b6998' }, // Nord-væg
-      { pts:, color: '#2b5075' }, // Øst-væg
-      { pts:, color: '#4a7eb5' }, // Syd-væg
-      { pts:, color: '#1f3b57' }  // Vest-væg
+      { pts: new Array(0, 1, 2, 3), color: '#444444' },
+      { pts: new Array(4, 5, 6, 7), color: '#222222' },
+      { pts: new Array(0, 1, 5, 4), color: '#3b6998' },
+      { pts: new Array(1, 2, 6, 5), color: '#2b5075' },
+      { pts: new Array(2, 3, 7, 6), color: '#4a7eb5' },
+      { pts: new Array(3, 0, 4, 7), color: '#1f3b57' }
     ];
 
     const gridLines = [];
     for (let i = -S; i <= S; i += 2) {
-      gridLines.push([[i, 0.01, -S], [i, 0.01, S]]);
-      gridLines.push([[-S, 0.01, i], [S, 0.01, i]]);
+      gridLines.push({ a: { x: i, y: 0.01, z: -S }, b: { x: i, y: 0.01, z: S } });
+      gridLines.push({ a: { x: -S, y: 0.01, z: i }, b: { x: S, y: 0.01, z: i } });
     }
 
     function clipPolygon(poly3D) {
@@ -96,7 +100,7 @@
     }
 
     function toCameraSpace(v) {
-      let dx = v[0] - player.x, dy = v[1] - player.y, dz = v[2] - player.z;
+      let dx = v.x - player.x, dy = v.y - player.y, dz = v.z - player.z;
       const cosY = Math.cos(-player.yaw), sinY = Math.sin(-player.yaw);
       let rx = dx * cosY - dz * sinY, rz = dx * sinY + dz * cosY;
       const cosP = Math.cos(-player.pitch), sinP = Math.sin(-player.pitch);
@@ -166,9 +170,9 @@
       ctx.strokeStyle = '#666';
       ctx.lineWidth = 1;
       gridLines.forEach(line => {
-        const p1 = toCameraSpace(line[0]);
-        const p2 = toCameraSpace(line[1]);
-        const clipped = clipPolygon([p1, p2]);
+        const p1 = toCameraSpace(line.a);
+        const p2 = toCameraSpace(line.b);
+        const clipped = clipPolygon(new Array(p1, p2));
         if (clipped.length < 2) return;
         ctx.beginPath();
         ctx.moveTo(canvas.width / 2 + (clipped[0].x / clipped[0].z) * fov, canvas.height / 2 - (clipped[0].y / clipped[0].z) * fov);
