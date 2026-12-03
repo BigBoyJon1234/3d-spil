@@ -2,15 +2,47 @@
 <html lang="da">
 <head>
   <meta charset="UTF-8">
-  <title>3D Kasse - Nu Uden Bug</title>
+  <title>3D Kasse - FPS Styring</title>
   <style>
     body { margin: 0; overflow: hidden; background: #111; font-family: sans-serif; user-select: none; }
-    canvas { display: block; width: 100vw; height: 100vh; }
+    canvas { display: block; width: 100vw; height: 100vh; cursor: crosshair; }
     #hud {
       position: absolute; top: 15px; left: 15px;
       color: white; background: rgba(0, 0, 0, 0.7);
       padding: 12px 16px; border-radius: 8px;
       font-size: 14px; line-height: 1.5;
+      pointer-events: none;
+    }
+    /* Minecraft-inspireret sigtekorn i midten */
+    #crosshair {
+      position: fixed;
+      top: 50%; left: 50%;
+      width: 20px; height: 20px;
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+    }
+    #crosshair::before, #crosshair::after {
+      content: '';
+      position: absolute;
+      background: rgba(255, 255, 255, 0.85);
+      box-shadow: 0 0 2px #000;
+    }
+    /* Vandret streg */
+    #crosshair::before {
+      top: 9px; left: 0;
+      width: 20px; height: 2px;
+    }
+    /* Lodret streg */
+    #crosshair::after {
+      top: 0; left: 9px;
+      width: 2px; height: 20px;
+    }
+    #click-msg {
+      position: fixed; bottom: 20px; left: 50%;
+      transform: translateX(-50%);
+      color: white; background: rgba(0, 0, 0, 0.75);
+      padding: 10px 20px; border-radius: 20px;
+      font-size: 14px; pointer-events: none;
     }
   </style>
 </head>
@@ -18,14 +50,17 @@
   <div id="hud">
     <b>Styring:</b><br>
     • <b>W A S D</b> eller <b>Piletaster</b> = Gå rundt<br>
-    • <b>Q / E</b> eller <b>Hold venstre mus + træk</b> = Kig rundt<br>
+    • <b>Mus</b> = Kig rundt (ESC for at frigøre mus)<br>
     • <b>Mellemrum</b> = Hop
   </div>
+  <div id="crosshair"></div>
+  <div id="click-msg">Klik på skærmen for at låse musen til sigtekornet</div>
   <canvas id="game"></canvas>
 
   <script>
     const canvas = document.getElementById('game');
     const ctx = canvas.getContext('2d');
+    const clickMsg = document.getElementById('click-msg');
 
     function resize() {
       canvas.width = window.innerWidth;
@@ -42,16 +77,28 @@
     window.addEventListener('keydown', e => keys[e.code] = true);
     window.addEventListener('keyup', e => keys[e.code] = false);
 
-    let dragging = false, lastX = 0, lastY = 0;
-    canvas.addEventListener('mousedown', e => { dragging = true; lastX = e.clientX; lastY = e.clientY; });
-    window.addEventListener('mouseup', () => dragging = false);
+    // Lås musen til midten af skærmen ved klik (Pointer Lock)
+    canvas.addEventListener('click', () => {
+      if (document.pointerLockElement !== canvas) {
+        canvas.requestPointerLock();
+      }
+    });
+
+    document.addEventListener('pointerlockchange', () => {
+      if (document.pointerLockElement === canvas) {
+        clickMsg.style.display = 'none';
+      } else {
+        clickMsg.style.display = 'block';
+      }
+    });
+
+    // Musbevægelse med rettet Y-akse
     window.addEventListener('mousemove', e => {
-      if (!dragging) return;
-      player.yaw -= (e.clientX - lastX) * 0.005;
-      player.pitch -= (e.clientY - lastY) * 0.005;
-      player.pitch = Math.max(-1.2, Math.min(1.2, player.pitch));
-      lastX = e.clientX;
-      lastY = e.clientY;
+      if (document.pointerLockElement !== canvas) return;
+      const sensitivity = 0.0025;
+      player.yaw -= e.movementX * sensitivity;
+      player.pitch += e.movementY * sensitivity; // Rettet fortegn så op er op
+      player.pitch = Math.max(-1.4, Math.min(1.4, player.pitch));
     });
 
     const vertices = [
@@ -66,12 +113,12 @@
     ];
 
     const faces = [
-      { pts: new Array(0, 1, 2, 3), color: '#444444' },
-      { pts: new Array(4, 5, 6, 7), color: '#222222' },
-      { pts: new Array(0, 1, 5, 4), color: '#3b6998' },
-      { pts: new Array(1, 2, 6, 5), color: '#2b5075' },
-      { pts: new Array(2, 3, 7, 6), color: '#4a7eb5' },
-      { pts: new Array(3, 0, 4, 7), color: '#1f3b57' }
+      { corners: "0,1,2,3", color: '#444444' },
+      { corners: "4,5,6,7", color: '#222222' },
+      { corners: "0,1,5,4", color: '#3b6998' },
+      { corners: "1,2,6,5", color: '#2b5075' },
+      { corners: "2,3,7,6", color: '#4a7eb5' },
+      { corners: "3,0,4,7", color: '#1f3b57' }
     ];
 
     const gridLines = [];
@@ -149,7 +196,8 @@
       const fov = canvas.height * 0.8;
 
       faces.forEach(face => {
-        const camPts = face.pts.map(idx => toCameraSpace(vertices[idx]));
+        const indices = face.corners.split(',').map(Number);
+        const camPts = indices.map(idx => toCameraSpace(vertices[idx]));
         const clipped = clipPolygon(camPts);
         if (clipped.length < 3) return;
 
@@ -172,7 +220,7 @@
       gridLines.forEach(line => {
         const p1 = toCameraSpace(line.a);
         const p2 = toCameraSpace(line.b);
-        const clipped = clipPolygon(new Array(p1, p2));
+        const clipped = clipPolygon([p1, p2]);
         if (clipped.length < 2) return;
         ctx.beginPath();
         ctx.moveTo(canvas.width / 2 + (clipped[0].x / clipped[0].z) * fov, canvas.height / 2 - (clipped[0].y / clipped[0].z) * fov);
