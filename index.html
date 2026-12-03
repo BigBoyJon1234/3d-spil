@@ -2,7 +2,7 @@
 <html lang="da">
 <head>
   <meta charset="UTF-8">
-  <title>3D Kasse - 100% Offline</title>
+  <title>3D Kasse - Virker</title>
   <style>
     body { margin: 0; overflow: hidden; background: #111; font-family: sans-serif; user-select: none; }
     canvas { display: block; width: 100vw; height: 100vh; }
@@ -34,17 +34,14 @@
     window.addEventListener('resize', resize);
     resize();
 
-    // Spillerens position og vinkel
     const player = { x: 0, y: 1.6, z: 0, yaw: 0, pitch: 0, vy: 0, onGround: true };
-    const roomSize = 10; // Halv bredde (rummet er 20x20 meter)
+    const roomSize = 10;
     const roomHeight = 6;
 
-    // Tastatur
     const keys = {};
     window.addEventListener('keydown', e => keys[e.code] = true);
     window.addEventListener('keyup', e => keys[e.code] = false);
 
-    // Musetræk til at kigge rundt
     let dragging = false, lastX = 0, lastY = 0;
     canvas.addEventListener('mousedown', e => { dragging = true; lastX = e.clientX; lastY = e.clientY; });
     window.addEventListener('mouseup', () => dragging = false);
@@ -57,13 +54,13 @@
       lastY = e.clientY;
     });
 
-    // Opbyg 3D-punkter og flader til kassen
     const S = roomSize, H = roomHeight;
     const vertices = [
-      [-S, 0, -S], [S, 0, -S], [S, 0, S], [-S, 0, S], // Gulv hjørner (0-3)
-      [-S, H, -S], [S, H, -S], [S, H, S], [-S, H, S]  // Loft hjørner (4-7)
+      [-S, 0, -S], [S, 0, -S], [S, 0, S], [-S, 0, S],
+      [-S, H, -S], [S, H, -S], [S, H, S], [-S, H, S]
     ];
 
+    // Her er de 6 sider af kassen med deres rigtige hjørnepunkter:
     const faces = [
       { pts:, color: '#444444' }, // Gulv
       { pts:, color: '#222222' }, // Loft
@@ -73,39 +70,12 @@
       { pts:, color: '#1f3b57' }  // Vest-væg
     ];
 
-    // Gitterlinjer på gulvet så man tydeligt kan se bevægelse
     const gridLines = [];
     for (let i = -S; i <= S; i += 2) {
       gridLines.push([[i, 0.01, -S], [i, 0.01, S]]);
       gridLines.push([[-S, 0.01, i], [S, 0.01, i]]);
     }
 
-    // Matematik der omsætter 3D-koordinater til 2D-skærm
-    function project(x, y, z) {
-      let dx = x - player.x;
-      let dy = y - player.y;
-      let dz = z - player.z;
-
-      // Roter vandret (yaw)
-      const cosY = Math.cos(-player.yaw), sinY = Math.sin(-player.yaw);
-      let rx = dx * cosY - dz * sinY;
-      let rz = dx * sinY + dz * cosY;
-
-      // Roter lodret (pitch)
-      const cosP = Math.cos(-player.pitch), sinP = Math.sin(-player.pitch);
-      let ry = dy * cosP - rz * sinP;
-      rz = dy * sinP + rz * cosP;
-
-      if (rz <= 0.1) rz = 0.1; // Undgå division med nul bag kameraet
-      const fov = canvas.height * 0.8;
-      return {
-        x: canvas.width / 2 + (rx / rz) * fov,
-        y: canvas.height / 2 - (ry / rz) * fov,
-        z: rz
-      };
-    }
-
-    // Klip polygoner så vægge bag dig ikke vender vrangen ud
     function clipPolygon(poly3D) {
       const clipped = [];
       const near = 0.1;
@@ -140,11 +110,9 @@
       const dt = Math.min((now - lastTime) / 1000, 0.1);
       lastTime = now;
 
-      // Drej med Q / E
       if (keys['KeyQ']) player.yaw += 2.0 * dt;
       if (keys['KeyE']) player.yaw -= 2.0 * dt;
 
-      // Gå med WASD / Piletaster
       const speed = 7.0;
       const fx = -Math.sin(player.yaw), fz = Math.cos(player.yaw);
       const rx = Math.cos(player.yaw), rz = Math.sin(player.yaw);
@@ -155,7 +123,6 @@
       player.x += (fx * moveF + rx * moveR) * speed * dt;
       player.z += (fz * moveF + rz * moveR) * speed * dt;
 
-      // Hop og tyngdekraft
       if (keys['Space'] && player.onGround) {
         player.vy = 7.5;
         player.onGround = false;
@@ -168,18 +135,15 @@
         player.onGround = true;
       }
 
-      // Hold spilleren inde i kassen
       const limit = S - 0.8;
       player.x = Math.max(-limit, Math.min(limit, player.x));
       player.z = Math.max(-limit, Math.min(limit, player.z));
 
-      // Tegn skærmen
       ctx.fillStyle = '#000';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
 
       const fov = canvas.height * 0.8;
 
-      // Tegn vægge, gulv og loft
       faces.forEach(face => {
         const camPts = face.pts.map(idx => toCameraSpace(vertices[idx]));
         const clipped = clipPolygon(camPts);
@@ -199,7 +163,6 @@
         ctx.stroke();
       });
 
-      // Tegn gitter på gulvet
       ctx.strokeStyle = '#666';
       ctx.lineWidth = 1;
       gridLines.forEach(line => {
