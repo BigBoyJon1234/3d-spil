@@ -2,10 +2,10 @@
 <html lang="da">
 <head>
   <meta charset="UTF-8">
-  <title>3D Splatoon Kasse v3.1</title>
+  <title>3D Splatoon Kasse v3.2</title>
   <style>
     body { margin: 0; overflow: hidden; background: #111; font-family: sans-serif; user-select: none; }
-    canvas { display: block; width: 100vw; height: 100vh; cursor: none; }
+    canvas { display: block; width: 100vw; height: 100vh; cursor: crosshair; }
     #hud {
       position: absolute; top: 15px; left: 15px;
       color: white; background: rgba(0, 0, 0, 0.75);
@@ -26,39 +26,34 @@
     }
     #crosshair::before { top: 11px; left: 0; width: 24px; height: 2px; }
     #crosshair::after { top: 0; left: 11px; width: 2px; height: 24px; }
-
-    #overlay {
-      position: fixed; inset: 0;
-      background: rgba(0, 0, 0, 0.7);
-      display: flex; flex-direction: column;
-      align-items: center; justify-content: center;
-      color: white; z-index: 50; cursor: pointer;
+    #err {
+      position: fixed; bottom: 10px; left: 10px; right: 10px;
+      background: #900; color: #fff; padding: 10px;
+      font-family: monospace; display: none; z-index: 999;
     }
-    #overlay h1 { margin: 0 0 10px 0; font-size: 28px; }
-    #overlay p { margin: 0; font-size: 16px; opacity: 0.9; }
   </style>
 </head>
 <body>
   <div id="hud">
-    <b>3D Splatoon Kasse v3.1</b><br>
+    <b>3D Splatoon Kasse v3.2</b><br>
+    • <b>Klik på banen</b> = Lås mus (ESC = frigør)<br>
     • <b>W A S D</b> = Gå | <b>Mellemrum</b> = Hop<br>
-    • <b>Venstre klik (LMB)</b> = Skyd maling<br>
-    • <b>R</b> = Skift malingsfarve | <b>ESC</b> = Pause
+    • <b>Venstre klik (LMB)</b> = Skyd maling
   </div>
 
   <div id="crosshair"></div>
-
-  <div id="overlay">
-    <h1>Klik her for at spille</h1>
-    <p>Låser musen til sigtekornet</p>
-  </div>
-
+  <div id="err"></div>
   <canvas id="game"></canvas>
 
   <script>
+    window.onerror = function(msg, url, line) {
+      const box = document.getElementById('err');
+      box.style.display = 'block';
+      box.textContent = 'Fejl på linje ' + line + ': ' + msg;
+    };
+
     const canvas = document.getElementById('game');
     const ctx = canvas.getContext('2d');
-    const overlay = document.getElementById('overlay');
 
     function resize() {
       canvas.width = window.innerWidth;
@@ -78,25 +73,19 @@
     const keys = {};
     window.addEventListener('keydown', e => {
       keys[e.code] = true;
-      if (e.code === 'KeyR') {
-        currentColorIdx = (currentColorIdx + 1) % paintColors.length;
-      }
+      if (e.code === 'KeyF') shootPaint();
     });
     window.addEventListener('keyup', e => keys[e.code] = false);
 
-    // Klik på overlay lukker altid startskærmen og låser musen
-    overlay.addEventListener('click', () => {
-      overlay.style.display = 'none';
-      if (canvas.requestPointerLock) {
-        canvas.requestPointerLock();
-      }
-    });
-
-    document.addEventListener('pointerlockchange', () => {
-      if (document.pointerLockElement === canvas) {
-        overlay.style.display = 'none';
+    // Venstre klik: Lås musen hvis den ikke er låst, ellers skyd maling
+    canvas.addEventListener('mousedown', e => {
+      if (e.button !== 0) return;
+      if (document.pointerLockElement !== canvas) {
+        if (canvas.requestPointerLock) {
+          canvas.requestPointerLock();
+        }
       } else {
-        overlay.style.display = 'flex';
+        shootPaint();
       }
     });
 
@@ -106,12 +95,6 @@
       player.yaw -= e.movementX * sensitivity;
       player.pitch -= e.movementY * sensitivity;
       player.pitch = Math.max(-1.45, Math.min(1.45, player.pitch));
-    });
-
-    window.addEventListener('mousedown', e => {
-      if (document.pointerLockElement === canvas && e.button === 0) {
-        shootPaint();
-      }
     });
 
     const obstacles = new Array(
@@ -247,3 +230,17 @@
         const next = poly3D[(i + 1) % poly3D.length];
         if (curr.z >= near) clipped.push(curr);
         if ((curr.z >= near) !== (next.z >= near)) {
+          const t = (near - curr.z) / (next.z - curr.z);
+          clipped.push({
+            x: curr.x + t * (next.x - curr.x),
+            y: curr.y + t * (next.y - curr.y),
+            z: near
+          });
+        }
+      }
+      return clipped;
+    }
+
+    function toCameraSpace(v) {
+      let dx = v.x - player.x, dy = v.y - player.y, dz = v.z - player.z;
+      const cosY = Math.cos(-player.yaw), sinY = Math.sin(-player.yaw);
