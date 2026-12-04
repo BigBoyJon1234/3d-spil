@@ -2,30 +2,27 @@
 <html lang="da">
 <head>
   <meta charset="UTF-8">
-  <title>3D Kasse v2.1 - Minecraft Himmel</title>
+  <title>3D Splatoon Kasse v2.2</title>
   <style>
     body { margin: 0; overflow: hidden; background: #78a7ff; font-family: sans-serif; user-select: none; }
     canvas { display: block; width: 100vw; height: 100vh; cursor: none; }
     #hud {
       position: absolute; top: 15px; left: 15px;
-      color: white; background: rgba(0, 0, 0, 0.65);
+      color: white; background: rgba(0, 0, 0, 0.7);
       padding: 12px 16px; border-radius: 8px;
       font-size: 14px; line-height: 1.5;
-      pointer-events: none;
+      pointer-events: none; z-index: 10;
     }
     #crosshair {
       position: fixed;
       top: 50%; left: 50%;
       width: 24px; height: 24px;
       transform: translate(-50%, -50%);
-      pointer-events: none;
-      z-index: 100;
+      pointer-events: none; z-index: 100;
     }
     #crosshair::before, #crosshair::after {
-      content: '';
-      position: absolute;
-      background: white;
-      mix-blend-mode: difference;
+      content: ''; position: absolute;
+      background: white; mix-blend-mode: difference;
     }
     #crosshair::before { top: 11px; left: 0; width: 24px; height: 2px; }
     #crosshair::after { top: 0; left: 11px; width: 2px; height: 24px; }
@@ -43,10 +40,11 @@
 </head>
 <body>
   <div id="hud">
-    <b>3D Kasse v2.1</b><br>
+    <b>3D Splatoon Kasse v2.2</b><br>
     • <b>W A S D</b> / <b>Piletaster</b> = Gå<br>
-    • <b>Mus</b> = Kig rundt (ESC = pause)<br>
-    • <b>Mellemrum</b> = Hop
+    • <b>Mellemrum</b> = Hop<br>
+    • <b>Venstre klik (LMB)</b> = Skyd maling<br>
+    • <b>R</b> = Skift farve | <b>ESC</b> = Pause
   </div>
 
   <div id="crosshair"></div>
@@ -70,12 +68,17 @@
     window.addEventListener('resize', resize);
     resize();
 
-    const player = { x: 0, y: 1.6, z: 0, yaw: 0, pitch: 0, vy: 0, onGround: true };
-    const S = 30; // 3 gange så stor (60x60 meter)
-    const H = 8;  // Lidt højere vægge så proportionerne passer
+    const player = { x: 0, y: 1.6, z: -18, yaw: 0, pitch: 0, vy: 0, onGround: true };
+    const S = 30; // 60x60 meter bane
+    const H = 18; // Meget højere vægge (18 meter)
 
     const keys = {};
-    window.addEventListener('keydown', e => keys[e.code] = true);
+    window.addEventListener('keydown', e => {
+      keys[e.code] = true;
+      if (e.code === 'KeyR') {
+        colorIndex = (colorIndex + 1) % paintColors.length;
+      }
+    });
     window.addEventListener('keyup', e => keys[e.code] = false);
 
     overlay.addEventListener('click', () => {
@@ -87,18 +90,49 @@
         overlay.style.display = 'none';
       } else {
         overlay.style.display = 'flex';
+        isShooting = false;
       }
     });
 
+    // Fix af TP-bug: Ignorerer pludselige browser-glitches hvor movementX/Y hopper > 120px
     window.addEventListener('mousemove', e => {
       if (document.pointerLockElement !== canvas) return;
+      if (Math.abs(e.movementX) > 120 || Math.abs(e.movementY) > 120) return;
+
       const sensitivity = 0.0022;
       player.yaw -= e.movementX * sensitivity;
       player.pitch -= e.movementY * sensitivity;
       player.pitch = Math.max(-1.45, Math.min(1.45, player.pitch));
     });
 
-    const vertices = [
+    // Splatoon skydning (både klik og hold LMB nede)
+    const paintColors = new Array('#ff2a85', '#00f59b', '#00d4ff', '#ffaa00', '#b829ff');
+    let colorIndex = 0;
+    const splats = new Array();
+    let isShooting = false;
+    let shootCooldown = 0;
+
+    window.addEventListener('mousedown', e => {
+      if (document.pointerLockElement === canvas && e.button === 0) {
+        isShooting = true;
+        shootPaint();
+        shootCooldown = 0.12;
+      }
+    });
+    window.addEventListener('mouseup', e => {
+      if (e.button === 0) isShooting = false;
+    });
+
+    // Forhindringer (Obstacles) rundt omkring i arenaen
+    const obstacles = new Array(
+      { minX: -4, maxX: 4, minY: 0, maxY: 1.6, minZ: -4, maxZ: 4, color: '#5c6b73' },
+      { minX: -16, maxX: -10, minY: 0, maxY: 3.2, minZ: 6, maxZ: 12, color: '#6b705c' },
+      { minX: 10, maxX: 16, minY: 0, maxY: 2.4, minZ: 4, maxZ: 10, color: '#7f5539' },
+      { minX: -11, maxX: -7, minY: 0, maxY: 7.0, minZ: -14, maxZ: -10, color: '#4a4e69' },
+      { minX: 8, maxX: 13, minY: 0, maxY: 1.4, minZ: -12, maxZ: -7, color: '#52796f' }
+    );
+
+    const vertices = new Array(
       { x: -S, y: 0, z: -S },
       { x:  S, y: 0, z: -S },
       { x:  S, y: 0, z:  S },
@@ -107,36 +141,122 @@
       { x:  S, y: H, z: -S },
       { x:  S, y: H, z:  S },
       { x: -S, y: H, z:  S }
-    ];
+    );
 
-    // Loftet ("4,5,6,7") er fjernet så himlen er åben
-    const faces = [
-      { corners: "0,1,2,3", color: '#4d7c3f' }, // Grønt græsgulv
+    const faces = new Array(
+      { corners: "0,1,2,3", color: '#4d7c3f' },
       { corners: "0,1,5,4", color: '#3b6998' },
       { corners: "1,2,6,5", color: '#2b5075' },
       { corners: "2,3,7,6", color: '#4a7eb5' },
       { corners: "3,0,4,7", color: '#1f3b57' }
-    ];
+    );
 
-    // Low-detail firkantede Minecraft-skyer højt oppe på himlen
-    const clouds = [
+    const clouds = new Array(
       { x: -35, z: -20, w: 18, d: 10 },
       { x:  10, z: -40, w: 24, d: 12 },
       { x:  30, z:  15, w: 16, d: 16 },
       { x: -20, z:  35, w: 22, d: 9 },
       { x:   0, z:   5, w: 14, d: 8 },
       { x: -45, z:  10, w: 20, d: 11 }
-    ];
-    const cloudHeight = 32;
+    );
+    const cloudHeight = 42;
 
-    const gridLines = [];
+    const gridLines = new Array();
     for (let i = -S; i <= S; i += 3) {
       gridLines.push({ a: { x: i, y: 0.01, z: -S }, b: { x: i, y: 0.01, z: S } });
       gridLines.push({ a: { x: -S, y: 0.01, z: i }, b: { x: S, y: 0.01, z: i } });
     }
 
+    function shootPaint() {
+      const dirX = -Math.sin(player.yaw) * Math.cos(player.pitch);
+      const dirY = Math.sin(player.pitch);
+      const dirZ = Math.cos(player.yaw) * Math.cos(player.pitch);
+
+      let bestT = 120;
+      let hitNormal = null;
+
+      // Tjek gulv og de 4 store vægge
+      const planes = new Array(
+        { axis: 'x', val: -S, nx: 1, ny: 0, nz: 0 },
+        { axis: 'x', val:  S, nx: -1, ny: 0, nz: 0 },
+        { axis: 'y', val:  0, nx: 0, ny: 1, nz: 0 },
+        { axis: 'z', val: -S, nx: 0, ny: 0, nz: 1 },
+        { axis: 'z', val:  S, nx: 0, ny: 0, nz: -1 }
+      );
+
+      planes.forEach(p => {
+        const d = p.axis === 'x' ? dirX : (p.axis === 'y' ? dirY : dirZ);
+        const orig = p.axis === 'x' ? player.x : (p.axis === 'y' ? player.y : player.z);
+        if (Math.abs(d) > 0.0001) {
+          const t = (p.val - orig) / d;
+          const hx = player.x + dirX * t;
+          const hy = player.y + dirY * t;
+          const hz = player.z + dirZ * t;
+          // Sørg for at vi kun rammer inden for væggenes højde og bredde
+          if (t > 0.2 && t < bestT && hx >= -S - 0.1 && hx <= S + 0.1 && hz >= -S - 0.1 && hz <= S + 0.1 && hy >= -0.1 && hy <= H) {
+            bestT = t;
+            hitNormal = { x: p.nx, y: p.ny, z: p.nz };
+          }
+        }
+      });
+
+      // Tjek om skuddet rammer en forhindring
+      obstacles.forEach(b => {
+        const t1 = (b.minX - player.x) / dirX, t2 = (b.maxX - player.x) / dirX;
+        const t3 = (b.minY - player.y) / dirY, t4 = (b.maxY - player.y) / dirY;
+        const t5 = (b.minZ - player.z) / dirZ, t6 = (b.maxZ - player.z) / dirZ;
+
+        const tmin = Math.max(Math.min(t1, t2), Math.min(t3, t4), Math.min(t5, t6));
+        const tmax = Math.min(Math.max(t1, t2), Math.max(t3, t4), Math.max(t5, t6));
+
+        if (tmax >= 0 && tmin <= tmax && tmin > 0.2 && tmin < bestT) {
+          bestT = tmin;
+          if (tmin === Math.min(t1, t2)) hitNormal = { x: dirX > 0 ? -1 : 1, y: 0, z: 0 };
+          else if (tmin === Math.min(t3, t4)) hitNormal = { x: 0, y: dirY > 0 ? -1 : 1, z: 0 };
+          else hitNormal = { x: 0, y: 0, z: dirZ > 0 ? -1 : 1 };
+        }
+      });
+
+      if (hitNormal) {
+        const hx = player.x + dirX * bestT + hitNormal.x * 0.03;
+        const hy = player.y + dirY * bestT + hitNormal.y * 0.03;
+        const hz = player.z + dirZ * bestT + hitNormal.z * 0.03;
+        createSplat(hx, hy, hz, hitNormal, paintColors[colorIndex]);
+      }
+    }
+
+    function createSplat(x, y, z, normal, color) {
+      const pts = new Array();
+      const sides = 10;
+      const baseRadius = 0.85 + Math.random() * 0.45;
+
+      let u = Math.abs(normal.y) > 0.9 ? { x: 1, y: 0, z: 0 } : { x: 0, y: 1, z: 0 };
+      let v = {
+        x: normal.y * u.z - normal.z * u.y,
+        y: normal.z * u.x - normal.x * u.z,
+        z: normal.x * u.y - normal.y * u.x
+      };
+      u = {
+        x: v.y * normal.z - v.z * normal.y,
+        y: v.z * normal.x - v.x * normal.z,
+        z: v.x * normal.y - v.y * normal.x
+      };
+
+      for (let i = 0; i < sides; i++) {
+        const ang = (i / sides) * Math.PI * 2;
+        const r = baseRadius * (0.65 + Math.random() * 0.55);
+        const dx = (u.x * Math.cos(ang) + v.x * Math.sin(ang)) * r;
+        const dy = (u.y * Math.cos(ang) + v.y * Math.sin(ang)) * r;
+        const dz = (u.z * Math.cos(ang) + v.z * Math.sin(ang)) * r;
+        pts.push({ x: x + dx, y: y + dy, z: z + dz });
+      }
+
+      splats.push({ pts, color });
+      if (splats.length > 200) splats.shift();
+    }
+
     function clipPolygon(poly3D) {
-      const clipped = [];
+      const clipped = new Array();
       const near = 0.1;
       for (let i = 0; i < poly3D.length; i++) {
         const curr = poly3D[i];
@@ -156,115 +276,3 @@
 
     function toCameraSpace(v) {
       let dx = v.x - player.x, dy = v.y - player.y, dz = v.z - player.z;
-      const cosY = Math.cos(-player.yaw), sinY = Math.sin(-player.yaw);
-      let rx = dx * cosY - dz * sinY, rz = dx * sinY + dz * cosY;
-      const cosP = Math.cos(player.pitch), sinP = Math.sin(player.pitch);
-      let ry = dy * cosP - rz * sinP;
-      rz = dy * sinP + rz * cosP;
-      return { x: rx, y: ry, z: rz };
-    }
-
-    let lastTime = performance.now();
-    function loop(now) {
-      const dt = Math.min((now - lastTime) / 1000, 0.1);
-      lastTime = now;
-
-      const speed = 9.0; // Lidt hurtigere løb til den store bane
-      const fx = -Math.sin(player.yaw), fz = Math.cos(player.yaw);
-      const rx = Math.cos(player.yaw), rz = Math.sin(player.yaw);
-
-      let moveF = (keys['KeyW'] || keys['ArrowUp'] ? 1 : 0) - (keys['KeyS'] || keys['ArrowDown'] ? 1 : 0);
-      let moveR = (keys['KeyD'] || keys['ArrowRight'] ? 1 : 0) - (keys['KeyA'] || keys['ArrowLeft'] ? 1 : 0);
-
-      player.x += (fx * moveF + rx * moveR) * speed * dt;
-      player.z += (fz * moveF + rz * moveR) * speed * dt;
-
-      if (keys['Space'] && player.onGround) {
-        player.vy = 7.5;
-        player.onGround = false;
-      }
-      player.vy -= 20 * dt;
-      player.y += player.vy * dt;
-      if (player.y <= 1.6) {
-        player.y = 1.6;
-        player.vy = 0;
-        player.onGround = true;
-      }
-
-      const limit = S - 0.8;
-      player.x = Math.max(-limit, Math.min(limit, player.x));
-      player.z = Math.max(-limit, Math.min(limit, player.z));
-
-      // Minecraft lyseblå himmel som baggrund
-      ctx.fillStyle = '#78a7ff';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-      const fov = canvas.height * 0.8;
-
-      // Tegn og flyt Minecraft-skyerne langsomt over himlen
-      clouds.forEach(c => {
-        c.x += 1.2 * dt;
-        if (c.x > 65) c.x = -65;
-
-        const cPts = new Array(
-          toCameraSpace({ x: c.x, y: cloudHeight, z: c.z }),
-          toCameraSpace({ x: c.x + c.w, y: cloudHeight, z: c.z }),
-          toCameraSpace({ x: c.x + c.w, y: cloudHeight, z: c.z + c.d }),
-          toCameraSpace({ x: c.x, y: cloudHeight, z: c.z + c.d })
-        );
-        const clipped = clipPolygon(cPts);
-        if (clipped.length >= 3) {
-          ctx.beginPath();
-          clipped.forEach((p, i) => {
-            const sx = canvas.width / 2 + (p.x / p.z) * fov;
-            const sy = canvas.height / 2 - (p.y / p.z) * fov;
-            if (i === 0) ctx.moveTo(sx, sy);
-            else ctx.lineTo(sx, sy);
-          });
-          ctx.closePath();
-          ctx.fillStyle = 'rgba(255, 255, 255, 0.88)';
-          ctx.fill();
-        }
-      });
-
-      // Tegn gulv og vægge
-      faces.forEach(face => {
-        const indices = face.corners.split(',').map(Number);
-        const camPts = indices.map(idx => toCameraSpace(vertices[idx]));
-        const clipped = clipPolygon(camPts);
-        if (clipped.length < 3) return;
-
-        ctx.beginPath();
-        clipped.forEach((p, i) => {
-          const sx = canvas.width / 2 + (p.x / p.z) * fov;
-          const sy = canvas.height / 2 - (p.y / p.z) * fov;
-          if (i === 0) ctx.moveTo(sx, sy);
-          else ctx.lineTo(sx, sy);
-        });
-        ctx.closePath();
-        ctx.fillStyle = face.color;
-        ctx.fill();
-        ctx.strokeStyle = '#1d3518';
-        ctx.stroke();
-      });
-
-      // Tegn gitter på græsset
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.15)';
-      ctx.lineWidth = 1;
-      gridLines.forEach(line => {
-        const p1 = toCameraSpace(line.a);
-        const p2 = toCameraSpace(line.b);
-        const clipped = clipPolygon(new Array(p1, p2));
-        if (clipped.length < 2) return;
-        ctx.beginPath();
-        ctx.moveTo(canvas.width / 2 + (clipped[0].x / clipped[0].z) * fov, canvas.height / 2 - (clipped[0].y / clipped[0].z) * fov);
-        ctx.lineTo(canvas.width / 2 + (clipped[1].x / clipped[1].z) * fov, canvas.height / 2 - (clipped[1].y / clipped[1].z) * fov);
-        ctx.stroke();
-      });
-
-      requestAnimationFrame(loop);
-    }
-    requestAnimationFrame(loop);
-  </script>
-</body>
-</html>
