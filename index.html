@@ -2,10 +2,10 @@
 <html lang="da">
 <head>
   <meta charset="UTF-8">
-  <title>3D Splatoon Kasse v2.2</title>
+  <title>3D Splatoon Kasse v2.3</title>
   <style>
     body { margin: 0; overflow: hidden; background: #78a7ff; font-family: sans-serif; user-select: none; }
-    canvas { display: block; width: 100vw; height: 100vh; cursor: none; }
+    canvas { display: block; width: 100vw; height: 100vh; cursor: crosshair; }
     #hud {
       position: absolute; top: 15px; left: 15px;
       color: white; background: rgba(0, 0, 0, 0.7);
@@ -26,40 +26,32 @@
     }
     #crosshair::before { top: 11px; left: 0; width: 24px; height: 2px; }
     #crosshair::after { top: 0; left: 11px; width: 2px; height: 24px; }
-
-    #overlay {
-      position: fixed; inset: 0;
-      background: rgba(0, 0, 0, 0.65);
-      display: flex; flex-direction: column;
-      align-items: center; justify-content: center;
-      color: white; z-index: 50; cursor: pointer;
+    #tip {
+      position: fixed; bottom: 20px; left: 50%;
+      transform: translateX(-50%);
+      background: rgba(0, 0, 0, 0.75); color: white;
+      padding: 10px 20px; border-radius: 20px;
+      font-size: 14px; pointer-events: none; z-index: 20;
     }
-    #overlay h1 { margin: 0 0 10px 0; font-size: 28px; }
-    #overlay p { margin: 0; font-size: 16px; opacity: 0.9; }
   </style>
 </head>
 <body>
   <div id="hud">
-    <b>3D Splatoon Kasse v2.2</b><br>
+    <b>3D Splatoon Kasse v2.3</b><br>
     • <b>W A S D</b> / <b>Piletaster</b> = Gå<br>
     • <b>Mellemrum</b> = Hop<br>
-    • <b>Venstre klik (LMB)</b> = Skyd maling<br>
-    • <b>R</b> = Skift farve | <b>ESC</b> = Pause
+    • <b>Venstre klik (LMB)</b> = Lås mus / Skyd maling<br>
+    • <b>R</b> = Skift farve | <b>ESC</b> = Frigør mus
   </div>
 
   <div id="crosshair"></div>
-
-  <div id="overlay">
-    <h1>Klik her for at spille</h1>
-    <p>Låser musen til sigtekornet i midten</p>
-  </div>
-
+  <div id="tip">Klik på skærmen for at låse musen og skyde maling</div>
   <canvas id="game"></canvas>
 
   <script>
     const canvas = document.getElementById('game');
     const ctx = canvas.getContext('2d');
-    const overlay = document.getElementById('overlay');
+    const tip = document.getElementById('tip');
 
     function resize() {
       canvas.width = window.innerWidth;
@@ -69,8 +61,8 @@
     resize();
 
     const player = { x: 0, y: 1.6, z: -18, yaw: 0, pitch: 0, vy: 0, onGround: true };
-    const S = 30; // 60x60 meter bane
-    const H = 18; // Meget højere vægge (18 meter)
+    const S = 30;
+    const H = 18;
 
     const keys = {};
     window.addEventListener('keydown', e => {
@@ -81,20 +73,16 @@
     });
     window.addEventListener('keyup', e => keys[e.code] = false);
 
-    overlay.addEventListener('click', () => {
-      canvas.requestPointerLock();
-    });
-
     document.addEventListener('pointerlockchange', () => {
       if (document.pointerLockElement === canvas) {
-        overlay.style.display = 'none';
+        tip.style.display = 'none';
       } else {
-        overlay.style.display = 'flex';
+        tip.style.display = 'block';
         isShooting = false;
       }
     });
 
-    // Fix af TP-bug: Ignorerer pludselige browser-glitches hvor movementX/Y hopper > 120px
+    // Ignorerer pludselige musespring (TP-bug)
     window.addEventListener('mousemove', e => {
       if (document.pointerLockElement !== canvas) return;
       if (Math.abs(e.movementX) > 120 || Math.abs(e.movementY) > 120) return;
@@ -105,15 +93,17 @@
       player.pitch = Math.max(-1.45, Math.min(1.45, player.pitch));
     });
 
-    // Splatoon skydning (både klik og hold LMB nede)
     const paintColors = new Array('#ff2a85', '#00f59b', '#00d4ff', '#ffaa00', '#b829ff');
     let colorIndex = 0;
     const splats = new Array();
     let isShooting = false;
     let shootCooldown = 0;
 
-    window.addEventListener('mousedown', e => {
-      if (document.pointerLockElement === canvas && e.button === 0) {
+    canvas.addEventListener('mousedown', e => {
+      if (e.button !== 0) return;
+      if (document.pointerLockElement !== canvas) {
+        canvas.requestPointerLock();
+      } else {
         isShooting = true;
         shootPaint();
         shootCooldown = 0.12;
@@ -123,7 +113,6 @@
       if (e.button === 0) isShooting = false;
     });
 
-    // Forhindringer (Obstacles) rundt omkring i arenaen
     const obstacles = new Array(
       { minX: -4, maxX: 4, minY: 0, maxY: 1.6, minZ: -4, maxZ: 4, color: '#5c6b73' },
       { minX: -16, maxX: -10, minY: 0, maxY: 3.2, minZ: 6, maxZ: 12, color: '#6b705c' },
@@ -175,7 +164,6 @@
       let bestT = 120;
       let hitNormal = null;
 
-      // Tjek gulv og de 4 store vægge
       const planes = new Array(
         { axis: 'x', val: -S, nx: 1, ny: 0, nz: 0 },
         { axis: 'x', val:  S, nx: -1, ny: 0, nz: 0 },
@@ -192,7 +180,6 @@
           const hx = player.x + dirX * t;
           const hy = player.y + dirY * t;
           const hz = player.z + dirZ * t;
-          // Sørg for at vi kun rammer inden for væggenes højde og bredde
           if (t > 0.2 && t < bestT && hx >= -S - 0.1 && hx <= S + 0.1 && hz >= -S - 0.1 && hz <= S + 0.1 && hy >= -0.1 && hy <= H) {
             bestT = t;
             hitNormal = { x: p.nx, y: p.ny, z: p.nz };
@@ -200,7 +187,6 @@
         }
       });
 
-      // Tjek om skuddet rammer en forhindring
       obstacles.forEach(b => {
         const t1 = (b.minX - player.x) / dirX, t2 = (b.maxX - player.x) / dirX;
         const t3 = (b.minY - player.y) / dirY, t4 = (b.maxY - player.y) / dirY;
@@ -276,3 +262,18 @@
 
     function toCameraSpace(v) {
       let dx = v.x - player.x, dy = v.y - player.y, dz = v.z - player.z;
+      const cosY = Math.cos(-player.yaw), sinY = Math.sin(-player.yaw);
+      let rx = dx * cosY - dz * sinY, rz = dx * sinY + dz * cosY;
+      const cosP = Math.cos(player.pitch), sinP = Math.sin(player.pitch);
+      let ry = dy * cosP - rz * sinP;
+      rz = dy * sinP + rz * cosP;
+      return { x: rx, y: ry, z: rz };
+    }
+
+    function drawPoly(pts3D, fill, stroke, fov) {
+      const camPts = pts3D.map(toCameraSpace);
+      const clipped = clipPolygon(camPts);
+      if (clipped.length < 3) return;
+
+      ctx.beginPath();
+      clipped.forEach((p, i) => {
