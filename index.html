@@ -2,58 +2,66 @@
 <html lang="da">
 <head>
   <meta charset="UTF-8">
-  <title>3D Splatoon Kasse v3.2</title>
+  <title>3D Kasse v2.0</title>
   <style>
     body { margin: 0; overflow: hidden; background: #111; font-family: sans-serif; user-select: none; }
-    canvas { display: block; width: 100vw; height: 100vh; cursor: crosshair; }
+    canvas { display: block; width: 100vw; height: 100vh; cursor: none; }
     #hud {
       position: absolute; top: 15px; left: 15px;
-      color: white; background: rgba(0, 0, 0, 0.75);
+      color: white; background: rgba(0, 0, 0, 0.7);
       padding: 12px 16px; border-radius: 8px;
       font-size: 14px; line-height: 1.5;
-      pointer-events: none; z-index: 10;
+      pointer-events: none;
     }
     #crosshair {
       position: fixed;
       top: 50%; left: 50%;
       width: 24px; height: 24px;
       transform: translate(-50%, -50%);
-      pointer-events: none; z-index: 100;
+      pointer-events: none;
+      z-index: 100;
     }
     #crosshair::before, #crosshair::after {
-      content: ''; position: absolute;
-      background: white; mix-blend-mode: difference;
+      content: '';
+      position: absolute;
+      background: white;
+      mix-blend-mode: difference;
     }
     #crosshair::before { top: 11px; left: 0; width: 24px; height: 2px; }
     #crosshair::after { top: 0; left: 11px; width: 2px; height: 24px; }
-    #err {
-      position: fixed; bottom: 10px; left: 10px; right: 10px;
-      background: #900; color: #fff; padding: 10px;
-      font-family: monospace; display: none; z-index: 999;
+
+    #overlay {
+      position: fixed; inset: 0;
+      background: rgba(0, 0, 0, 0.65);
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      color: white; z-index: 50; cursor: pointer;
     }
+    #overlay h1 { margin: 0 0 10px 0; font-size: 28px; }
+    #overlay p { margin: 0; font-size: 16px; opacity: 0.9; }
   </style>
 </head>
 <body>
   <div id="hud">
-    <b>3D Splatoon Kasse v3.2</b><br>
-    • <b>Klik på banen</b> = Lås mus (ESC = frigør)<br>
-    • <b>W A S D</b> = Gå | <b>Mellemrum</b> = Hop<br>
-    • <b>Venstre klik (LMB)</b> = Skyd maling
+    <b>3D Kasse v2.0</b><br>
+    • <b>W A S D</b> / <b>Piletaster</b> = Gå<br>
+    • <b>Mus</b> = Kig rundt (ESC = pause)<br>
+    • <b>Mellemrum</b> = Hop
   </div>
 
   <div id="crosshair"></div>
-  <div id="err"></div>
+
+  <div id="overlay">
+    <h1>Klik her for at spille</h1>
+    <p>Låser musen til sigtekornet i midten</p>
+  </div>
+
   <canvas id="game"></canvas>
 
   <script>
-    window.onerror = function(msg, url, line) {
-      const box = document.getElementById('err');
-      box.style.display = 'block';
-      box.textContent = 'Fejl på linje ' + line + ': ' + msg;
-    };
-
     const canvas = document.getElementById('game');
     const ctx = canvas.getContext('2d');
+    const overlay = document.getElementById('overlay');
 
     function resize() {
       canvas.width = window.innerWidth;
@@ -62,30 +70,23 @@
     window.addEventListener('resize', resize);
     resize();
 
-    const player = { x: 0, y: 1.6, z: -12, yaw: 0, pitch: 0, vy: 0, onGround: true };
-    const S = 20;
-    const H = 10;
-
-    const paintColors = new Array('#ff2a85', '#00f59b', '#00d4ff', '#ffaa00', '#b829ff');
-    let currentColorIdx = 0;
-    const splats = new Array();
+    const player = { x: 0, y: 1.6, z: 0, yaw: 0, pitch: 0, vy: 0, onGround: true };
+    const S = 10;
+    const H = 6;
 
     const keys = {};
-    window.addEventListener('keydown', e => {
-      keys[e.code] = true;
-      if (e.code === 'KeyF') shootPaint();
-    });
+    window.addEventListener('keydown', e => keys[e.code] = true);
     window.addEventListener('keyup', e => keys[e.code] = false);
 
-    // Venstre klik: Lås musen hvis den ikke er låst, ellers skyd maling
-    canvas.addEventListener('mousedown', e => {
-      if (e.button !== 0) return;
-      if (document.pointerLockElement !== canvas) {
-        if (canvas.requestPointerLock) {
-          canvas.requestPointerLock();
-        }
+    overlay.addEventListener('click', () => {
+      canvas.requestPointerLock();
+    });
+
+    document.addEventListener('pointerlockchange', () => {
+      if (document.pointerLockElement === canvas) {
+        overlay.style.display = 'none';
       } else {
-        shootPaint();
+        overlay.style.display = 'flex';
       }
     });
 
@@ -97,133 +98,34 @@
       player.pitch = Math.max(-1.45, Math.min(1.45, player.pitch));
     });
 
-    const obstacles = new Array(
-      { minX: -3, maxX: 3, minY: 0, maxY: 1.5, minZ: -3, maxZ: 3, color: '#5c6b73' },
-      { minX: -12, maxX: -7, minY: 0, maxY: 3.0, minZ: 4, maxZ: 9, color: '#6b705c' },
-      { minX: 7, maxX: 12, minY: 0, maxY: 2.2, minZ: 2, maxZ: 7, color: '#7f5539' },
-      { minX: -8, maxX: -5, minY: 0, maxY: 6.0, minZ: -10, maxZ: -7, color: '#4a4e69' },
-      { minX: 6, maxX: 9, minY: 0, maxY: 1.2, minZ: -9, maxZ: -5, color: '#52796f' }
-    );
+    const vertices = [
+      { x: -S, y: 0, z: -S },
+      { x:  S, y: 0, z: -S },
+      { x:  S, y: 0, z:  S },
+      { x: -S, y: 0, z:  S },
+      { x: -S, y: H, z: -S },
+      { x:  S, y: H, z: -S },
+      { x:  S, y: H, z:  S },
+      { x: -S, y: H, z:  S }
+    ];
 
-    const worldFaces = new Array(
-      { pts: new Array({x:-S,y:0,z:-S},{x:S,y:0,z:-S},{x:S,y:0,z:S},{x:-S,y:0,z:S}), color: '#383838' },
-      { pts: new Array({x:-S,y:H,z:-S},{x:S,y:H,z:-S},{x:S,y:H,z:S},{x:-S,y:H,z:S}), color: '#1e1e1e' },
-      { pts: new Array({x:-S,y:0,z:-S},{x:S,y:0,z:-S},{x:S,y:H,z:-S},{x:-S,y:H,z:-S}), color: '#2b4c7e' },
-      { pts: new Array({x:S,y:0,z:-S},{x:S,y:0,z:S},{x:S,y:H,z:S},{x:S,y:H,z:-S}), color: '#233d63' },
-      { pts: new Array({x:S,y:0,z:S},{x:-S,y:0,z:S},{x:-S,y:H,z:S},{x:S,y:H,z:S}), color: '#345995' },
-      { pts: new Array({x:-S,y:0,z:S},{x:-S,y:0,z:-S},{x:-S,y:H,z:-S},{x:-S,y:H,z:S}), color: '#1b304f' }
-    );
+    const faces = [
+      { corners: "0,1,2,3", color: '#444444' },
+      { corners: "4,5,6,7", color: '#222222' },
+      { corners: "0,1,5,4", color: '#3b6998' },
+      { corners: "1,2,6,5", color: '#2b5075' },
+      { corners: "2,3,7,6", color: '#4a7eb5' },
+      { corners: "3,0,4,7", color: '#1f3b57' }
+    ];
 
-    function getBoxFaces(b) {
-      return new Array(
-        { pts: new Array({x:b.minX,y:b.maxY,z:b.minZ},{x:b.maxX,y:b.maxY,z:b.minZ},{x:b.maxX,y:b.maxY,z:b.maxZ},{x:b.minX,y:b.maxY,z:b.maxZ}), color: b.color },
-        { pts: new Array({x:b.minX,y:b.minY,z:b.minZ},{x:b.maxX,y:b.minY,z:b.minZ},{x:b.maxX,y:b.maxY,z:b.minZ},{x:b.minX,y:b.maxY,z:b.minZ}), color: shade(b.color, -15) },
-        { pts: new Array({x:b.maxX,y:b.minY,z:b.minZ},{x:b.maxX,y:b.minY,z:b.maxZ},{x:b.maxX,y:b.maxY,z:b.maxZ},{x:b.maxX,y:b.maxY,z:b.minZ}), color: shade(b.color, -25) },
-        { pts: new Array({x:b.maxX,y:b.minY,z:b.maxZ},{x:b.minX,y:b.minY,z:b.maxZ},{x:b.minX,y:b.maxY,z:b.maxZ},{x:b.maxX,y:b.maxY,z:b.maxZ}), color: shade(b.color, -10) },
-        { pts: new Array({x:b.minX,y:b.minY,z:b.maxZ},{x:b.minX,y:b.minY,z:b.minZ},{x:b.minX,y:b.maxY,z:b.minZ},{x:b.minX,y:b.maxY,z:b.maxZ}), color: shade(b.color, -20) }
-      );
-    }
-
-    function shade(hex, amt) {
-      let num = parseInt(hex.slice(1), 16);
-      let r = Math.max(0, Math.min(255, (num >> 16) + amt));
-      let g = Math.max(0, Math.min(255, ((num >> 8) & 0x00FF) + amt));
-      let b = Math.max(0, Math.min(255, (num & 0x0000FF) + amt));
-      return "#" + (g | (b << 8) | (r << 16)).toString(16).padStart(6, '0');
-    }
-
-    function shootPaint() {
-      const dirX = -Math.sin(player.yaw) * Math.cos(player.pitch);
-      const dirY = Math.sin(player.pitch);
-      const dirZ = Math.cos(player.yaw) * Math.cos(player.pitch);
-
-      let bestT = 100;
-      let hitNormal = null;
-
-      const planes = new Array(
-        { axis: 'x', val: -S, nx: 1, ny: 0, nz: 0 },
-        { axis: 'x', val:  S, nx: -1, ny: 0, nz: 0 },
-        { axis: 'y', val:  0, nx: 0, ny: 1, nz: 0 },
-        { axis: 'y', val:  H, nx: 0, ny: -1, nz: 0 },
-        { axis: 'z', val: -S, nx: 0, ny: 0, nz: 1 },
-        { axis: 'z', val:  S, nx: 0, ny: 0, nz: -1 }
-      );
-
-      planes.forEach(p => {
-        const d = p.axis === 'x' ? dirX : (p.axis === 'y' ? dirY : dirZ);
-        const orig = p.axis === 'x' ? player.x : (p.axis === 'y' ? player.y : player.z);
-        if (Math.abs(d) > 0.0001) {
-          const t = (p.val - orig) / d;
-          if (t > 0.2 && t < bestT) {
-            bestT = t;
-            hitNormal = { x: p.nx, y: p.ny, z: p.nz };
-          }
-        }
-      });
-
-      obstacles.forEach(b => {
-        const t1 = (b.minX - player.x) / dirX, t2 = (b.maxX - player.x) / dirX;
-        const t3 = (b.minY - player.y) / dirY, t4 = (b.maxY - player.y) / dirY;
-        const t5 = (b.minZ - player.z) / dirZ, t6 = (b.maxZ - player.z) / dirZ;
-
-        const tmin = Math.max(Math.min(t1, t2), Math.min(t3, t4), Math.min(t5, t6));
-        const tmax = Math.min(Math.max(t1, t2), Math.max(t3, t4), Math.max(t5, t6));
-
-        if (tmax >= 0 && tmin <= tmax && tmin > 0.2 && tmin < bestT) {
-          bestT = tmin;
-          if (tmin === Math.min(t1, t2)) hitNormal = { x: dirX > 0 ? -1 : 1, y: 0, z: 0 };
-          else if (tmin === Math.min(t3, t4)) hitNormal = { x: 0, y: dirY > 0 ? -1 : 1, z: 0 };
-          else hitNormal = { x: 0, y: 0, z: dirZ > 0 ? -1 : 1 };
-        }
-      });
-
-      if (hitNormal) {
-        const hx = player.x + dirX * bestT + hitNormal.x * 0.02;
-        const hy = player.y + dirY * bestT + hitNormal.y * 0.02;
-        const hz = player.z + dirZ * bestT + hitNormal.z * 0.02;
-        createSplat(hx, hy, hz, hitNormal, paintColors[currentColorIdx]);
-        currentColorIdx = Math.floor(Math.random() * paintColors.length);
-      }
-    }
-
-    function createSplat(x, y, z, normal, color) {
-      const pts = new Array();
-      const sides = 10;
-      const baseRadius = 0.65 + Math.random() * 0.35;
-
-      let u = Math.abs(normal.y) > 0.9 ? { x: 1, y: 0, z: 0 } : { x: 0, y: 1, z: 0 };
-      let v = {
-        x: normal.y * u.z - normal.z * u.y,
-        y: normal.z * u.x - normal.x * u.z,
-        z: normal.x * u.y - normal.y * u.x
-      };
-      u = {
-        x: v.y * normal.z - v.z * normal.y,
-        y: v.z * normal.x - v.x * normal.z,
-        z: v.x * normal.y - v.y * normal.x
-      };
-
-      for (let i = 0; i < sides; i++) {
-        const ang = (i / sides) * Math.PI * 2;
-        const r = baseRadius * (0.6 + Math.random() * 0.6);
-        const dx = (u.x * Math.cos(ang) + v.x * Math.sin(ang)) * r;
-        const dy = (u.y * Math.cos(ang) + v.y * Math.sin(ang)) * r;
-        const dz = (u.z * Math.cos(ang) + v.z * Math.sin(ang)) * r;
-        pts.push({ x: x + dx, y: y + dy, z: z + dz });
-      }
-
-      splats.push({ pts, color });
-      if (splats.length > 150) splats.shift();
-    }
-
-    const gridLines = new Array();
-    for (let i = -S; i <= S; i += 4) {
+    const gridLines = [];
+    for (let i = -S; i <= S; i += 2) {
       gridLines.push({ a: { x: i, y: 0.01, z: -S }, b: { x: i, y: 0.01, z: S } });
       gridLines.push({ a: { x: -S, y: 0.01, z: i }, b: { x: S, y: 0.01, z: i } });
     }
 
     function clipPolygon(poly3D) {
-      const clipped = new Array();
+      const clipped = [];
       const near = 0.1;
       for (let i = 0; i < poly3D.length; i++) {
         const curr = poly3D[i];
@@ -244,3 +146,85 @@
     function toCameraSpace(v) {
       let dx = v.x - player.x, dy = v.y - player.y, dz = v.z - player.z;
       const cosY = Math.cos(-player.yaw), sinY = Math.sin(-player.yaw);
+      let rx = dx * cosY - dz * sinY, rz = dx * sinY + dz * cosY;
+      const cosP = Math.cos(player.pitch), sinP = Math.sin(player.pitch);
+      let ry = dy * cosP - rz * sinP;
+      rz = dy * sinP + rz * cosP;
+      return { x: rx, y: ry, z: rz };
+    }
+
+    let lastTime = performance.now();
+    function loop(now) {
+      const dt = Math.min((now - lastTime) / 1000, 0.1);
+      lastTime = now;
+
+      const speed = 7.0;
+      const fx = -Math.sin(player.yaw), fz = Math.cos(player.yaw);
+      const rx = Math.cos(player.yaw), rz = Math.sin(player.yaw);
+
+      let moveF = (keys['KeyW'] || keys['ArrowUp'] ? 1 : 0) - (keys['KeyS'] || keys['ArrowDown'] ? 1 : 0);
+      let moveR = (keys['KeyD'] || keys['ArrowRight'] ? 1 : 0) - (keys['KeyA'] || keys['ArrowLeft'] ? 1 : 0);
+
+      player.x += (fx * moveF + rx * moveR) * speed * dt;
+      player.z += (fz * moveF + rz * moveR) * speed * dt;
+
+      if (keys['Space'] && player.onGround) {
+        player.vy = 7.5;
+        player.onGround = false;
+      }
+      player.vy -= 20 * dt;
+      player.y += player.vy * dt;
+      if (player.y <= 1.6) {
+        player.y = 1.6;
+        player.vy = 0;
+        player.onGround = true;
+      }
+
+      const limit = S - 0.8;
+      player.x = Math.max(-limit, Math.min(limit, player.x));
+      player.z = Math.max(-limit, Math.min(limit, player.z));
+
+      ctx.fillStyle = '#000';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      const fov = canvas.height * 0.8;
+
+      faces.forEach(face => {
+        const indices = face.corners.split(',').map(Number);
+        const camPts = indices.map(idx => toCameraSpace(vertices[idx]));
+        const clipped = clipPolygon(camPts);
+        if (clipped.length < 3) return;
+
+        ctx.beginPath();
+        clipped.forEach((p, i) => {
+          const sx = canvas.width / 2 + (p.x / p.z) * fov;
+          const sy = canvas.height / 2 - (p.y / p.z) * fov;
+          if (i === 0) ctx.moveTo(sx, sy);
+          else ctx.lineTo(sx, sy);
+        });
+        ctx.closePath();
+        ctx.fillStyle = face.color;
+        ctx.fill();
+        ctx.strokeStyle = '#111';
+        ctx.stroke();
+      });
+
+      ctx.strokeStyle = '#666';
+      ctx.lineWidth = 1;
+      gridLines.forEach(line => {
+        const p1 = toCameraSpace(line.a);
+        const p2 = toCameraSpace(line.b);
+        const clipped = clipPolygon(new Array(p1, p2));
+        if (clipped.length < 2) return;
+        ctx.beginPath();
+        ctx.moveTo(canvas.width / 2 + (clipped[0].x / clipped[0].z) * fov, canvas.height / 2 - (clipped[0].y / clipped[0].z) * fov);
+        ctx.lineTo(canvas.width / 2 + (clipped[1].x / clipped[1].z) * fov, canvas.height / 2 - (clipped[1].y / clipped[1].z) * fov);
+        ctx.stroke();
+      });
+
+      requestAnimationFrame(loop);
+    }
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
